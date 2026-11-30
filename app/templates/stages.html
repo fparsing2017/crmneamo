@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% set active = "stages" %}
+{% block title %}Этапы — CRM{% endblock %}
+{% block body %}
+<section class="toolbar">
+  <div>
+    <h1>Этапы</h1>
+    <p class="muted">Колонки воронки. Порядок сверху вниз — слева направо на доске.</p>
+  </div>
+</section>
+<form class="panel stage-create" method="post" action="/stages">
+  <h2>Новый этап</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Название
+    <input type="text" name="name" required placeholder="Например, Счёт выставлен">
+  </label>
+  <label>Цвет
+    <input type="color" name="color" value="#4c8bf5">
+  </label>
+  <label>Тип
+    <select name="kind">
+      <option value="normal">Обычный</option>
+      <option value="success">Успешно</option>
+      <option value="lost">Закрыто</option>
+    </select>
+  </label>
+  <button type="submit">Добавить</button>
+</form>
+<div class="stage-list">
+  {% for stage in stages %}
+  <article class="stage-row">
+    <div class="nudge">
+      <form method="post" action="/stages/{{ stage.id }}/move">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="direction" value="up">
+        <button type="submit" class="secondary" {% if loop.first %}disabled{% endif %} title="Выше">↑</button>
+      </form>
+      <form method="post" action="/stages/{{ stage.id }}/move">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="direction" value="down">
+        <button type="submit" class="secondary" {% if loop.last %}disabled{% endif %} title="Ниже">↓</button>
+      </form>
+    </div>
+    <form class="stage-edit" method="post" action="/stages/{{ stage.id }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="color" name="color" value="{{ stage.color }}" aria-label="Цвет">
+      <input type="text" name="name" value="{{ stage.name }}" required aria-label="Название">
+      <select name="kind" aria-label="Тип">
+        <option value="normal" {% if not stage.is_success and not stage.is_lost %}selected{% endif %}>Обычный</option>
+        <option value="success" {% if stage.is_success %}selected{% endif %}>Успешно</option>
+        <option value="lost" {% if stage.is_lost %}selected{% endif %}>Закрыто</option>
+      </select>
+      <button type="submit">Сохранить</button>
+      <span class="muted">{{ stage.deal_count }} сделок</span>
+    </form>
+    <form class="stage-delete" method="post" action="/stages/{{ stage.id }}/delete" onsubmit="return confirm('Удалить этот этап?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if stage.deal_count %}
+      <select name="move_to" required aria-label="Куда перенести сделки">
+        <option value="">Куда перенести</option>
+        {% for other in stages if other.id != stage.id %}
+        <option value="{{ other.id }}">{{ other.name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <button type="submit" class="danger" {% if stages|length == 1 %}disabled{% endif %}>Удалить</button>
+    </form>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

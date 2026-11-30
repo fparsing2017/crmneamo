@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% set active = "deals" %}
+{% block title %}{{ deal.title }} — CRM{% endblock %}
+{% block body %}
+<p class="back"><a href="/">← К воронке</a></p>
+<div class="split">
+  <div class="stack">
+  <form class="panel" method="post" action="/deals/{{ deal.id }}">
+    <h1>Сделка</h1>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Название
+      <input type="text" name="title" value="{{ deal.title }}" required>
+    </label>
+    <label>Сумма, ₽
+      <input type="text" name="amount" value="{{ deal.amount }}" inputmode="numeric">
+    </label>
+    <label>Этап
+      <select name="stage_id">
+        {% for stage in stages %}
+        <option value="{{ stage.id }}" {% if stage.id == deal.stage_id %}selected{% endif %}>{{ stage.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Контакт
+      <select name="contact_id">
+        <option value="">Без контакта</option>
+        {% for contact in contacts %}
+        <option value="{{ contact.id }}" {% if contact.id == deal.contact_id %}selected{% endif %}>{{ contact.name }}{% if contact.telegram %} · {{ contact.telegram }}{% elif contact.company %} · {{ contact.company }}{% endif %}</option>
+        {% endfor %}
+      </select>
+    </label>
+    {% if deal.contact_telegram and deal.contact_telegram|tg %}
+    <p class="muted"><a href="{{ deal.contact_telegram|tg }}" target="_blank" rel="noopener">Открыть {{ deal.contact_name }} в Telegram</a></p>
+    {% endif %}
+    <label>Ответственный
+      <select name="owner_id">
+        {% for member in users %}
+        <option value="{{ member.id }}" {% if member.id == deal.owner_id %}selected{% endif %}>{{ member.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Заметка
+      <textarea name="notes" rows="5">{{ deal.notes }}</textarea>
+    </label>
+    <div class="row-actions">
+      <button type="submit">Сохранить</button>
+      <span class="muted">Создана {{ deal.created_at|dmy }}</span>
+    </div>
+  </form>
+  <form class="panel" method="post" action="/contacts">
+    <h2>Новый контакт</h2>
+    <p class="muted">Создастся и сразу встанет в поле контакта этой сделки.</p>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="deal_id" value="{{ deal.id }}">
+    <input type="hidden" name="next" value="/deals/{{ deal.id }}">
+    <label>Имя
+      <input type="text" name="name" required>
+    </label>
+    <label>Телефон
+      <input type="text" name="phone">
+    </label>
+    <label>Telegram
+      <input type="text" name="telegram" placeholder="@username или телефон">
+    </label>
+    <button type="submit">Создать и выбрать</button>
+  </form>
+  </div>
+  <div class="stack">
+    <section class="panel">
+      <h2>Задачи по сделке</h2>
+      {% if tasks %}
+      <ul class="task-list">
+        {% for task in tasks %}
+        <li class="{% if task.done %}done{% elif task.due_at and task.due_at < today %}overdue{% endif %}">
+          <form method="post" action="/tasks/{{ task.id }}/toggle">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <input type="hidden" name="next" value="/deals/{{ deal.id }}">
+            <button type="submit" class="check" title="Отметить">{% if task.done %}✓{% endif %}</button>
+          </form>
+          <div ondblclick="location.href='/tasks/{{ task.id }}'" title="Двойной клик — редактировать">
+            <div>{{ task.title }}</div>
+            <div class="meta">
+              {% if task.points %}{{ task.points }} SP · {% endif %}
+              {% if task.due_at %}до {{ task.due_at|dmy }}{% else %}без срока{% endif %}
+              {% if task.assignee_name %} · {{ task.assignee_name }}{% endif %}
+            </div>
+          </div>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="muted">Задач пока нет</p>
+      {% endif %}
+      <form class="stack-form" method="post" action="/tasks">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="deal_id" value="{{ deal.id }}">
+        <input type="hidden" name="contact_id" value="{{ deal.contact_id or '' }}">
+        <input type="hidden" name="next" value="/deals/{{ deal.id }}">
+        <input type="text" name="title" placeholder="Что сделать" required>
+        <input type="date" name="due_at">
+        <select name="assignee_id">
+          {% for member in users %}
+          <option value="{{ member.id }}" {% if member.id == user.id %}selected{% endif %}>{{ member.name }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit">Добавить задачу</button>
+      </form>
+    </section>
+    <form class="panel danger" method="post" action="/deals/{{ deal.id }}/delete" onsubmit="return confirm('Удалить сделку и её задачи?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="danger">Удалить сделку</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% set active = "deals" %}
+{% block title %}Сделки — CRM{% endblock %}
+{% block body %}
+<section class="toolbar">
+  <div>
+    <h1>Сделки</h1>
+    <p class="muted">{{ deal_count }} в работе · {{ total|money }}</p>
+  </div>
+  <form class="inline-form" method="post" action="/deals">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="/">
+    <input type="text" name="title" placeholder="Новая сделка" required>
+    <input type="text" name="amount" placeholder="Сумма" inputmode="numeric">
+    <select name="stage_id">
+      {% for stage in stages %}
+      <option value="{{ stage.id }}">{{ stage.name }}</option>
+      {% endfor %}
+    </select>
+    <select name="contact_id">
+      <option value="">Без контакта</option>
+      {% for contact in contacts %}
+      <option value="{{ contact.id }}">{{ contact.name }}</option>
+      {% endfor %}
+    </select>
+    <button type="submit">Добавить</button>
+  </form>
+</section>
+<div class="board">
+  {% for stage in stages %}
+  {% set cards = by_stage.get(stage.id, []) %}
+  <section class="column {% if stage.is_success %}success{% elif stage.is_lost %}lost{% endif %}">
+    <header>
+      <span class="dot" style="background: {{ stage.color }}"></span>
+      <h2>{{ stage.name }}</h2>
+      <span class="count">{{ cards|length }}</span>
+      <span class="sum">{{ cards|sum(attribute='amount')|money }}</span>
+    </header>
+    <div class="cards" data-stage-id="{{ stage.id }}">
+      {% for deal in cards %}
+      <a class="card" href="/deals/{{ deal.id }}" data-id="{{ deal.id }}" data-amount="{{ deal.amount }}">
+        <div class="title">{{ deal.title }}</div>
+        <div class="amount">{{ deal.amount|money }}</div>
+        <div class="meta">
+          {% if deal.contact_name %}{{ deal.contact_name }}{% else %}Без контакта{% endif %}
+          {% if deal.owner_name %} · {{ deal.owner_name }}{% endif %}
+          {% if deal.open_tasks %} · {{ deal.open_tasks }} зад.{% endif %}
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
+<script src="/static/kanban.js"></script>
+{% endblock %}

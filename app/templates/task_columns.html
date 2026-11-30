@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+{% set active = "tasks" %}
+{% block title %}Колонки задач — CRM{% endblock %}
+{% block body %}
+<p class="back"><a href="/tasks">← К задачам</a></p>
+<section class="toolbar">
+  <div>
+    <h1>Колонки задач</h1>
+    <p class="muted">Порядок сверху вниз — слева направо на доске. Колонка «Готово» считает задачу сделанной.</p>
+  </div>
+</section>
+<form class="panel stage-create" method="post" action="/task-columns">
+  <h2>Новая колонка</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Название
+    <input type="text" name="name" required placeholder="Например, Жду ответа">
+  </label>
+  <label>Цвет
+    <input type="color" name="color" value="#4c8bf5">
+  </label>
+  <label class="checkline">
+    <input type="checkbox" name="is_done" value="1">
+    Это «готово»
+  </label>
+  <button type="submit">Добавить</button>
+</form>
+<div class="stage-list">
+  {% for column in columns %}
+  <article class="stage-row">
+    <div class="nudge">
+      <form method="post" action="/task-columns/{{ column.id }}/move">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="direction" value="up">
+        <button type="submit" class="secondary" {% if loop.first %}disabled{% endif %} title="Выше">↑</button>
+      </form>
+      <form method="post" action="/task-columns/{{ column.id }}/move">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="direction" value="down">
+        <button type="submit" class="secondary" {% if loop.last %}disabled{% endif %} title="Ниже">↓</button>
+      </form>
+    </div>
+    <form class="stage-edit" method="post" action="/task-columns/{{ column.id }}">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="color" name="color" value="{{ column.color }}" aria-label="Цвет">
+      <input type="text" name="name" value="{{ column.name }}" required aria-label="Название">
+      <label class="checkline">
+        <input type="checkbox" name="is_done" value="1" {% if column.is_done %}checked{% endif %}>
+        Готово
+      </label>
+      <button type="submit">Сохранить</button>
+      <span class="muted">{{ column.task_count }} задач</span>
+    </form>
+    <form class="stage-delete" method="post" action="/task-columns/{{ column.id }}/delete" onsubmit="return confirm('Удалить эту колонку?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      {% if column.task_count %}
+      <select name="move_to" required aria-label="Куда перенести задачи">
+        <option value="">Куда перенести</option>
+        {% for other in columns if other.id != column.id %}
+        <option value="{{ other.id }}">{{ other.name }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <button type="submit" class="danger" {% if columns|length == 1 %}disabled{% endif %}>Удалить</button>
+    </form>
+  </article>
+  {% endfor %}
+</div>
+{% endblock %}

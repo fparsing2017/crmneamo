@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% set active = "team" %}
+{% block title %}Команда — CRM{% endblock %}
+{% block body %}
+<section class="toolbar">
+  <div>
+    <h1>Команда</h1>
+    <p class="muted">Кто может входить в CRM</p>
+  </div>
+</section>
+<div class="split">
+  <form class="panel" method="post" action="/team">
+    <h2>Новый сотрудник</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Имя
+      <input type="text" name="name" required>
+    </label>
+    <label>Почта
+      <input type="email" name="email" required>
+    </label>
+    <label>Пароль
+      <input type="text" name="password" minlength="6" required autocomplete="new-password">
+    </label>
+    <label class="checkline">
+      <input type="checkbox" name="is_admin" value="1">
+      Администратор
+    </label>
+    <button type="submit">Добавить</button>
+  </form>
+  <section class="panel wide">
+    <table>
+      <thead>
+        <tr><th>Имя</th><th>Почта</th><th>Роль</th><th></th></tr>
+      </thead>
+      <tbody>
+        {% for member in members %}
+        <tr>
+          <td>{{ member.name }}</td>
+          <td>{{ member.email }}</td>
+          <td>{% if member.is_admin %}Администратор{% else %}Сотрудник{% endif %}</td>
+          <td>
+            {% if member.id != user.id %}
+            <form method="post" action="/team/{{ member.id }}/delete" onsubmit="return confirm('Удалить сотрудника?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <button type="submit" class="ghost">Удалить</button>
+            </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </section>
+</div>
+{% endblock %}

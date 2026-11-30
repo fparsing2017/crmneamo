@@ -1,0 +1,16 @@
+name: crm
+
+services:
+  web:
+    build: .
+    container_name: crm
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    env_file:
+      - .env
+    volumes:
+      - crm_data:/data
+
+volumes:
+  crm_data:

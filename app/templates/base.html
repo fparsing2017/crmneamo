@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf" content="{{ csrf }}">
+  <title>{% block title %}CRM{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">CRM</a>
+    <nav>
+      <a href="/" {% if active == "deals" %}class="on"{% endif %}>Сделки</a>
+      <a href="/contacts" {% if active == "contacts" %}class="on"{% endif %}>Контакты</a>
+      <a href="/tasks" {% if active == "tasks" %}class="on"{% endif %}>Задачи</a>
+      <a href="/stages" {% if active == "stages" %}class="on"{% endif %}>Этапы</a>
+      {% if user.is_admin %}
+      <a href="/team" {% if active == "team" %}class="on"{% endif %}>Команда</a>
+      {% endif %}
+    </nav>
+    <div class="who">
+      <span>{{ user.name }}</span>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit" class="ghost">Выйти</button>
+      </form>
+    </div>
+  </header>
+  {% if flash %}
+  <div class="flash">{{ flash }}</div>
+  {% endif %}
+  <main>
+    {% block body %}{% endblock %}
+  </main>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% set active = "tasks" %}
+{% block title %}{{ task.title }} — CRM{% endblock %}
+{% block body %}
+<p class="back"><a href="/tasks">← К задачам</a></p>
+<div class="split">
+  <form class="panel" method="post" action="/tasks/{{ task.id }}">
+    <h1>Задача</h1>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Текст
+      <input type="text" name="title" value="{{ task.title }}" required>
+    </label>
+    <label>Срок
+      <input type="date" name="due_at" value="{{ task.due_at or '' }}">
+    </label>
+    <label>Сторипоинты
+      <input type="number" name="points" min="0" step="1" value="{{ task.points or '' }}" placeholder="0" list="story-points">
+    </label>
+    <label>Колонка
+      <select name="column_id">
+        {% for column in columns %}
+        <option value="{{ column.id }}" {% if column.id == task.column_id %}selected{% endif %}>{{ column.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Исполнитель
+      <select name="assignee_id">
+        <option value="">Не назначен</option>
+        {% for member in users %}
+        <option value="{{ member.id }}" {% if member.id == task.assignee_id %}selected{% endif %}>{{ member.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Сделка
+      <select name="deal_id">
+        <option value="">Без сделки</option>
+        {% for deal in deals %}
+        <option value="{{ deal.id }}" {% if deal.id == task.deal_id %}selected{% endif %}>{{ deal.title }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <div class="row-actions">
+      <button type="submit">Сохранить</button>
+      {% if task.deal_title %}<a href="/deals/{{ task.deal_id }}">{{ task.deal_title }}</a>{% endif %}
+    </div>
+  </form>
+  <form class="panel danger" method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Удалить задачу?')">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <button type="submit" class="danger">Удалить задачу</button>
+  </form>
+</div>
+<datalist id="story-points">
+  <option value="1"></option>
+  <option value="2"></option>
+  <option value="3"></option>
+  <option value="5"></option>
+  <option value="8"></option>
+  <option value="13"></option>
+</datalist>
+{% endblock %}

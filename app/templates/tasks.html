@@ -1,0 +1,91 @@
+{% extends "base.html" %}
+{% set active = "tasks" %}
+{% block title %}Задачи — CRM{% endblock %}
+{% block body %}
+<section class="toolbar">
+  <div>
+    <h1>Задачи</h1>
+    <p class="muted">{{ task_count }} на доске{% if points_total %} · {{ points_total }} SP{% endif %}</p>
+    <div class="chips">
+      <a href="/tasks{% if deal %}?deal={{ deal }}{% endif %}" {% if filter == "all" %}class="on"{% endif %}>Все</a>
+      <a href="/tasks?filter=mine{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "mine" %}class="on"{% endif %}>Мои</a>
+      <a href="/tasks?filter=overdue{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "overdue" %}class="on"{% endif %}>Просроченные</a>
+      <a href="/task-columns">Колонки</a>
+    </div>
+  </div>
+  {% set picked = namespace(label="Все проекты") %}
+  {% if deal == "none" %}{% set picked.label = "Без проекта" %}{% endif %}
+  {% for item in deals if deal == item.id|string %}{% set picked.label = item.title %}{% endfor %}
+  <form method="get" action="/tasks" class="combo" data-submit="1">
+    {% if filter != "all" %}<input type="hidden" name="filter" value="{{ filter }}">{% endif %}
+    <input type="hidden" name="deal" value="{{ deal }}">
+    <input type="text" class="combo-input" value="{{ picked.label }}" placeholder="Найти проект" aria-label="Проект" autocomplete="off">
+    <div class="combo-list" hidden>
+      <button type="button" data-value="">Все проекты</button>
+      <button type="button" data-value="none">Без проекта</button>
+      {% for item in deals %}
+      <button type="button" data-value="{{ item.id }}">{{ item.title }}</button>
+      {% endfor %}
+    </div>
+  </form>
+  <form class="inline-form" method="post" action="/tasks">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="next" value="/tasks{{ board_query }}">
+    <input type="text" name="title" placeholder="Новая задача" required>
+    <input type="number" name="points" min="0" step="1" placeholder="SP" aria-label="Сторипоинты" list="story-points">
+    <select name="assignee_id" aria-label="Исполнитель">
+      {% for member in users %}
+      <option value="{{ member.id }}" {% if member.id == user.id %}selected{% endif %}>{{ member.name }}</option>
+      {% endfor %}
+    </select>
+    <div class="combo">
+      <input type="hidden" name="deal_id" value="{% if deal not in ['', 'none'] %}{{ deal }}{% endif %}">
+      <input type="text" class="combo-input" value="{% if deal not in ['', 'none'] %}{{ picked.label }}{% endif %}" placeholder="Проект" aria-label="Проект" autocomplete="off">
+      <div class="combo-list" hidden>
+        <button type="button" data-value="">Без проекта</button>
+        {% for item in deals %}
+        <button type="button" data-value="{{ item.id }}">{{ item.title }}</button>
+        {% endfor %}
+      </div>
+    </div>
+    <button type="submit">Добавить</button>
+  </form>
+</section>
+<div class="board">
+  {% for column in columns %}
+  {% set cards = by_column.get(column.id, []) %}
+  <section class="column {% if column.is_done %}success{% endif %}">
+    <header>
+      <span class="dot" style="background: {{ column.color }}"></span>
+      <h2>{{ column.name }}</h2>
+      <span class="count">{{ cards|length }}</span>
+      <span class="sum">{% set column_points = cards|sum(attribute='points') %}{% if column_points %}{{ column_points }} SP{% endif %}</span>
+    </header>
+    <div class="cards" data-column-id="{{ column.id }}" data-done="{{ column.is_done }}">
+      {% for task in cards %}
+      <article class="card {% if task.due_at and not task.done and task.due_at < today %}overdue{% endif %}" data-id="{{ task.id }}" data-points="{{ task.points }}" title="Двойной клик — редактировать" ondblclick="if (!event.target.closest('a')) location.href='/tasks/{{ task.id }}'">
+        <div class="title">{{ task.title }}{% if task.points %} <span class="points">{{ task.points }}</span>{% endif %}</div>
+        <div class="meta">
+          {% if task.due_at %}до {{ task.due_at|dmy }}{% else %}без срока{% endif %}
+          {% if task.assignee_name %} · {{ task.assignee_name }}{% endif %}
+          {% if task.deal_title %} · <a href="/deals/{{ task.deal_id }}">{{ task.deal_title }}</a>{% endif %}
+          {% if task.contact_name %} · {{ task.contact_name }}{% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endfor %}
+</div>
+<datalist id="story-points">
+  <option value="1"></option>
+  <option value="2"></option>
+  <option value="3"></option>
+  <option value="5"></option>
+  <option value="8"></option>
+  <option value="13"></option>
+</datalist>
+{% endblock %}
+{% block scripts %}
+<script src="/static/tasks.js"></script>
+{% endblock %}

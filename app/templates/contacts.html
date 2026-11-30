@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% set active = "contacts" %}
+{% block title %}Контакты — CRM{% endblock %}
+{% block body %}
+<section class="toolbar">
+  <div>
+    <h1>Контакты</h1>
+    <p class="muted">{{ contacts|length }} в списке</p>
+  </div>
+  <form class="inline-form" method="get" action="/contacts">
+    <input type="search" name="q" value="{{ q }}" placeholder="Имя, телефон, Telegram, компания">
+    <button type="submit" class="secondary">Найти</button>
+  </form>
+</section>
+<div class="split">
+  <form class="panel" method="post" action="/contacts">
+    <h2>Новый контакт</h2>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Имя
+      <input type="text" name="name" required>
+    </label>
+    <label>Телефон
+      <input type="text" name="phone">
+    </label>
+    <label>Telegram
+      <input type="text" name="telegram" placeholder="@username или телефон">
+    </label>
+    <label>Почта
+      <input type="email" name="email">
+    </label>
+    <label>Компания
+      <input type="text" name="company">
+    </label>
+    <label>Заметка
+      <textarea name="notes" rows="3"></textarea>
+    </label>
+    <button type="submit">Создать</button>
+  </form>
+  <section class="panel wide">
+    {% if contacts %}
+    <table>
+      <thead>
+        <tr><th>Имя</th><th>Компания</th><th>Телефон</th><th>Telegram</th><th>Почта</th></tr>
+      </thead>
+      <tbody>
+        {% for contact in contacts %}
+        <tr>
+          <td><a href="/contacts/{{ contact.id }}">{{ contact.name }}</a></td>
+          <td>{{ contact.company }}</td>
+          <td>{{ contact.phone }}</td>
+          <td>{% if contact.telegram|tg %}<a href="{{ contact.telegram|tg }}" target="_blank" rel="noopener">{{ contact.telegram }}</a>{% else %}{{ contact.telegram }}{% endif %}</td>
+          <td>{{ contact.email }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted">Контактов пока нет</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
