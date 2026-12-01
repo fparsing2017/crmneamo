@@ -91,6 +91,7 @@ def init_db() -> None:
                 status TEXT NOT NULL DEFAULT 'todo',
                 position INTEGER NOT NULL DEFAULT 0,
                 points INTEGER NOT NULL DEFAULT 0,
+                description TEXT NOT NULL DEFAULT '',
                 deal_id INTEGER REFERENCES deals(id) ON DELETE CASCADE,
                 contact_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
                 assignee_id INTEGER REFERENCES users(id),
@@ -136,6 +137,22 @@ def init_db() -> None:
             conn.execute("ALTER TABLE tasks ADD COLUMN column_id INTEGER")
         if "points" not in task_columns:
             conn.execute("ALTER TABLE tasks ADD COLUMN points INTEGER NOT NULL DEFAULT 0")
+        if "description" not in task_columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS time_entries (
+                id INTEGER PRIMARY KEY,
+                task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+                started_at TEXT NOT NULL,
+                stopped_at TEXT,
+                seconds INTEGER
+            )
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_time_entries_task ON time_entries(task_id)"
+        )
         named = {
             row["name"]: row["id"]
             for row in conn.execute("SELECT id, name FROM task_columns")

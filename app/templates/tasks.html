@@ -32,6 +32,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="next" value="/tasks{{ board_query }}">
     <input type="text" name="title" placeholder="Новая задача" required>
+    <textarea name="description" rows="2" placeholder="Описание"></textarea>
     <input type="number" name="points" min="0" step="1" placeholder="SP" aria-label="Сторипоинты" list="story-points">
     <select name="assignee_id" aria-label="Исполнитель">
       {% for member in users %}
@@ -64,7 +65,8 @@
     <div class="cards" data-column-id="{{ column.id }}" data-done="{{ column.is_done }}">
       {% for task in cards %}
       <article class="card {% if task.due_at and not task.done and task.due_at < today %}overdue{% endif %}" data-id="{{ task.id }}" data-points="{{ task.points }}" title="Двойной клик — редактировать" ondblclick="if (!event.target.closest('a')) location.href='/tasks/{{ task.id }}'">
-        <div class="title">{{ task.title }}{% if task.points %} <span class="points">{{ task.points }}</span>{% endif %}</div>
+        <div class="title">{{ task.title }}{% if task.points %} <span class="points">{{ task.points }}</span>{% endif %}{% if task.timer_started %} <span class="time on">идёт {{ task.spent_seconds|duration }}</span>{% elif task.spent_seconds %} <span class="time">{{ task.spent_seconds|duration }}</span>{% endif %}</div>
+        {% if task.description %}<div class="note">{{ task.description }}</div>{% endif %}
         <div class="meta">
           {% if task.due_at %}до {{ task.due_at|dmy }}{% else %}без срока{% endif %}
           {% if task.assignee_name %} · {{ task.assignee_name }}{% endif %}

@@ -79,8 +79,10 @@
           </form>
           <div ondblclick="location.href='/tasks/{{ task.id }}'" title="Двойной клик — редактировать">
             <div>{{ task.title }}</div>
+            {% if task.description %}<div class="note">{{ task.description }}</div>{% endif %}
             <div class="meta">
               {% if task.points %}{{ task.points }} SP · {% endif %}
+              {% if task.timer_started %}идёт {{ task.spent_seconds|duration }} · {% elif task.spent_seconds %}{{ task.spent_seconds|duration }} · {% endif %}
               {% if task.due_at %}до {{ task.due_at|dmy }}{% else %}без срока{% endif %}
               {% if task.assignee_name %} · {{ task.assignee_name }}{% endif %}
             </div>
@@ -97,6 +99,7 @@
         <input type="hidden" name="contact_id" value="{{ deal.contact_id or '' }}">
         <input type="hidden" name="next" value="/deals/{{ deal.id }}">
         <input type="text" name="title" placeholder="Что сделать" required>
+        <textarea name="description" rows="2" placeholder="Описание"></textarea>
         <input type="date" name="due_at">
         <select name="assignee_id">
           {% for member in users %}

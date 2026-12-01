@@ -10,6 +10,9 @@
     <label>Текст
       <input type="text" name="title" value="{{ task.title }}" required>
     </label>
+    <label>Описание
+      <textarea name="description" rows="5">{{ task.description }}</textarea>
+    </label>
     <label>Срок
       <input type="date" name="due_at" value="{{ task.due_at or '' }}">
     </label>
@@ -44,10 +47,46 @@
       {% if task.deal_title %}<a href="/deals/{{ task.deal_id }}">{{ task.deal_title }}</a>{% endif %}
     </div>
   </form>
-  <form class="panel danger" method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Удалить задачу?')">
-    <input type="hidden" name="csrf" value="{{ csrf }}">
-    <button type="submit" class="danger">Удалить задачу</button>
-  </form>
+  <div class="stack">
+    <section class="panel">
+      <h2>Фактическое время</h2>
+      <p class="spent" data-base="{{ task.tracked_seconds }}" data-started="{{ task.timer_started or '' }}">{{ task.spent_seconds|duration }}</p>
+      {% if task.timer_started %}
+      <form method="post" action="/tasks/{{ task.id }}/timer/stop">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit">Остановить</button>
+      </form>
+      {% else %}
+      <form method="post" action="/tasks/{{ task.id }}/timer/start">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <button type="submit">Начать</button>
+      </form>
+      {% endif %}
+      <form class="time-form" method="post" action="/tasks/{{ task.id }}/time">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="number" name="hours" min="0" max="999" step="1" placeholder="часы" aria-label="Часы">
+        <input type="number" name="minutes" min="0" max="59" step="1" placeholder="мин" aria-label="Минуты">
+        <button type="submit" class="secondary">Добавить</button>
+      </form>
+      {% if entries %}
+      <ul class="time-log">
+        {% for entry in entries %}
+        <li>
+          <span>{{ entry.started_at|clock }} · {{ entry.seconds|duration }}</span>
+          <form method="post" action="/tasks/{{ task.id }}/time/{{ entry.id }}/delete">
+            <input type="hidden" name="csrf" value="{{ csrf }}">
+            <button type="submit" class="ghost">Удалить</button>
+          </form>
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </section>
+    <form class="panel danger" method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Удалить задачу?')">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="danger">Удалить задачу</button>
+    </form>
+  </div>
 </div>
 <datalist id="story-points">
   <option value="1"></option>
@@ -57,4 +96,26 @@
   <option value="8"></option>
   <option value="13"></option>
 </datalist>
+<script>
+const spent = document.querySelector(".spent");
+if (spent && spent.dataset.started) {
+  const base = Number(spent.dataset.base || 0);
+  const start = Date.parse(spent.dataset.started);
+  const label = (total) => {
+    if (total < 60) return "меньше минуты";
+    const minutes = Math.floor(total / 60);
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    if (hours && rest) return hours + " ч " + String(rest).padStart(2, "0") + " мин";
+    if (hours) return hours + " ч";
+    return minutes + " мин";
+  };
+  const tick = () => {
+    const extra = Math.max(0, Math.floor((Date.now() - start) / 1000));
+    spent.textContent = label(base + extra);
+  };
+  tick();
+  setInterval(tick, 1000);
+}
+</script>
 {% endblock %}

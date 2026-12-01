@@ -99,6 +99,12 @@ main { padding: 16px 18px 28px; }
   align-items: center;
 }
 .inline-form input[name="points"] { width: 72px; }
+.inline-form textarea[name="description"],
+.stack-form textarea[name="description"] {
+  flex: 1 1 100%;
+  min-height: 52px;
+  resize: vertical;
+}
 .inline-form input, .inline-form select, .stack-form input, .stack-form select,
 .panel input, .panel select, .panel textarea, .card-form input {
   background: white;
@@ -161,6 +167,40 @@ main { padding: 16px 18px 28px; }
 .card:hover { border-color: #c5d4e0; text-decoration: none; }
 .card.dragging { opacity: .45; }
 .card .title { font-weight: 650; margin-bottom: 4px; }
+.card .note, .task-list .note {
+  color: var(--muted);
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  margin-bottom: 4px;
+}
+.time {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: #e7f6ea;
+  color: #1d7a3a;
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
+.time.on { background: #fff4df; color: #9a6700; }
+.spent { font-size: 22px; font-weight: 700; margin: 0 0 12px; }
+.time-form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.time-form input { width: 88px; }
+.time-log { list-style: none; padding: 0; margin: 14px 0 0; }
+.time-log li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  border-top: 1px solid var(--line);
+}
 .points {
   display: inline-block;
   margin-left: 6px;

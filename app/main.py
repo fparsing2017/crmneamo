@@ -1,6 +1,7 @@
 import os
+import time
 from contextlib import asynccontextmanager
-from datetime import date
+from datetime import date, datetime
 
 import bcrypt
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -45,6 +46,98 @@ def money(value) -> str:
     return f"{grouped} ₽"
 
 
+def duration(value) -> str:
+    seconds = int(value or 0)
+    if seconds <= 0:
+        return "0 мин"
+    if seconds < 60:
+        return "меньше минуты"
+    minutes, _rest = divmod(seconds, 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours and minutes:
+        return f"{hours} ч {minutes:02d} мин"
+    if hours:
+        return f"{hours} ч"
+    return f"{minutes} мин"
+
+
+def clock(value) -> str:
+    if not value:
+        return ""
+    moment = datetime.fromisoformat(value)
+    now = datetime.now().astimezone()
+    if moment.date() == now.date():
+        return moment.strftime("%H:%M")
+    return moment.strftime("%d.%m %H:%M")
+
+
+def now_iso() -> str:
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def elapsed_seconds(started_at) -> int:
+    if not started_at:
+        return 0
+    delta = datetime.now().astimezone() - datetime.fromisoformat(started_at)
+    return max(0, int(delta.total_seconds()))
+
+
+def attach_time(db, tasks: list[dict]) -> list[dict]:
+    if not tasks:
+        return tasks
+    ids = [task["id"] for task in tasks]
+    marks = ",".join("?" * len(ids))
+    totals = {
+        row["task_id"]: row["seconds"]
+        for row in db.execute(
+            f"""
+            SELECT task_id, COALESCE(SUM(seconds), 0) AS seconds
+            FROM time_entries
+            WHERE task_id IN ({marks})
+            GROUP BY task_id
+            """,
+            ids,
+        )
+    }
+    running = {
+        row["task_id"]: row["started_at"]
+        for row in db.execute(
+            f"""
+            SELECT task_id, started_at
+            FROM time_entries
+            WHERE seconds IS NULL AND task_id IN ({marks})
+            """,
+            ids,
+        )
+    }
+    for task in tasks:
+        tracked = int(totals.get(task["id"]) or 0)
+        started = running.get(task["id"])
+        task["tracked_seconds"] = tracked
+        task["timer_started"] = started
+        task["spent_seconds"] = tracked + elapsed_seconds(started)
+    return tasks
+
+
+def close_open_timers(db, task_id: int | None = None) -> None:
+    sql = "SELECT id, started_at FROM time_entries WHERE seconds IS NULL"
+    params: list = []
+    if task_id is not None:
+        sql += " AND task_id = ?"
+        params.append(task_id)
+    rows = db.execute(sql, params).fetchall()
+    stopped = now_iso()
+    for row in rows:
+        seconds = elapsed_seconds(row["started_at"])
+        if seconds < 1:
+            db.execute("DELETE FROM time_entries WHERE id = ?", (row["id"],))
+            continue
+        db.execute(
+            "UPDATE time_entries SET stopped_at = ?, seconds = ? WHERE id = ?",
+            (stopped, seconds, row["id"]),
+        )
+
+
 def dmy(value) -> str:
     if not value:
         return ""
@@ -56,6 +149,8 @@ def dmy(value) -> str:
 
 templates.env.filters["money"] = money
 templates.env.filters["dmy"] = dmy
+templates.env.filters["duration"] = duration
+templates.env.filters["clock"] = clock
 templates.env.filters["tg"] = telegram_url
 
 
@@ -65,14 +160,56 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(lifespan=lifespan)
+app = FastAPI(lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.environ.get("SESSION_SECRET", "dev-only-change-me"),
     max_age=14 * 24 * 3600,
     same_site="lax",
-    https_only=False,
+    https_only=True,
 )
+
+_LOGIN_WINDOW = 15 * 60
+_LOGIN_LIMIT = 8
+_login_fails: dict[str, list[float]] = {}
+_DUMMY_PASSWORD_HASH = bcrypt.hashpw(b"not-a-real-password", bcrypt.gensalt())
+
+
+def client_ip(request: Request) -> str:
+    if request.client and request.client.host:
+        return request.client.host
+    return "unknown"
+
+
+def _recent_fails(ip: str) -> list[float]:
+    now = time.monotonic()
+    recent = [stamp for stamp in _login_fails.get(ip, []) if now - stamp < _LOGIN_WINDOW]
+    if recent:
+        _login_fails[ip] = recent
+    else:
+        _login_fails.pop(ip, None)
+    return recent
+
+
+def login_blocked(ip: str) -> bool:
+    return len(_recent_fails(ip)) >= _LOGIN_LIMIT
+
+
+def login_fail(ip: str) -> None:
+    recent = _recent_fails(ip)
+    recent.append(time.monotonic())
+    _login_fails[ip] = recent
+
+
+def login_clear(ip: str) -> None:
+    _login_fails.pop(ip, None)
+
+
+def password_matches(password: str, hashed: bytes) -> bool:
+    try:
+        return bcrypt.checkpw(password.encode(), hashed)
+    except ValueError:
+        return False
 app.mount("/static", StaticFiles(directory=str(BASE / "static")), name="static")
 
 
@@ -237,19 +374,32 @@ def login(
     csrf: str = Form(""),
     db=Depends(get_db),
 ):
+    ip = client_ip(request)
+    has_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] > 0
+    if login_blocked(ip):
+        return templates.TemplateResponse(
+            request,
+            "login.html",
+            {
+                "csrf": csrf_token(request),
+                "error": "Слишком много попыток, подождите",
+                "email": email.strip(),
+                "has_users": has_users,
+            },
+            status_code=429,
+        )
     check_csrf(request, csrf)
     row = db.execute(
         "SELECT * FROM users WHERE email = ? COLLATE NOCASE",
         (email.strip(),),
     ).fetchone()
-    ok = False
     if row:
-        try:
-            ok = bcrypt.checkpw(password.encode(), row["password_hash"].encode())
-        except ValueError:
-            ok = False
+        ok = password_matches(password, row["password_hash"].encode())
+    else:
+        password_matches(password, _DUMMY_PASSWORD_HASH)
+        ok = False
     if not ok:
-        has_users = db.execute("SELECT COUNT(*) AS n FROM users").fetchone()["n"] > 0
+        login_fail(ip)
         return templates.TemplateResponse(
             request,
             "login.html",
@@ -261,6 +411,7 @@ def login(
             },
             status_code=401,
         )
+    login_clear(ip)
     request.session["user_id"] = row["id"]
     return RedirectResponse("/", status_code=303)
 
@@ -416,6 +567,7 @@ def deal_page(deal_id: int, request: Request, db=Depends(get_db)):
             (deal_id,),
         )
     ]
+    attach_time(db, tasks)
     return render(
         request,
         db,
@@ -729,6 +881,7 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
             params,
         )
     ]
+    attach_time(db, rows)
     columns = task_columns_list(db)
     by_column = {column["id"]: [] for column in columns}
     fallback = columns[0]["id"] if columns else None
@@ -762,6 +915,7 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
 def create_task(
     request: Request,
     title: str = Form(""),
+    description: str = Form(""),
     due_at: str = Form(""),
     points: str = Form(""),
     assignee_id: str = Form(""),
@@ -793,10 +947,10 @@ def create_task(
     ).fetchone()["p"]
     db.execute(
         """
-        INSERT INTO tasks (title, due_at, points, done, status, position, column_id, assignee_id, deal_id, contact_id)
-        VALUES (?, ?, ?, 0, 'todo', ?, ?, ?, ?, ?)
+        INSERT INTO tasks (title, description, due_at, points, done, status, position, column_id, assignee_id, deal_id, contact_id)
+        VALUES (?, ?, ?, ?, 0, 'todo', ?, ?, ?, ?, ?)
         """,
-        (title, due, parse_points(points), position, column_id, opt_int(assignee_id) or user["id"], deal, contact),
+        (title, description.strip(), due, parse_points(points), position, column_id, opt_int(assignee_id) or user["id"], deal, contact),
     )
     flash(request, "Задача создана")
     return RedirectResponse(safe_next(next, "/tasks"), status_code=303)
@@ -846,11 +1000,26 @@ def task_page(task_id: int, request: Request, db=Depends(get_db)):
         if redirect:
             return redirect
         return RedirectResponse("/tasks", status_code=303)
+    task = dict(row)
+    attach_time(db, [task])
+    entries = [
+        dict(item)
+        for item in db.execute(
+            """
+            SELECT id, started_at, stopped_at, seconds
+            FROM time_entries
+            WHERE task_id = ? AND seconds IS NOT NULL
+            ORDER BY id DESC
+            """,
+            (task_id,),
+        )
+    ]
     return render(
         request,
         db,
         "task.html",
-        task=dict(row),
+        task=task,
+        entries=entries,
         columns=task_columns_list(db),
         users=users_list(db),
         deals=[dict(r) for r in db.execute("SELECT id, title FROM deals ORDER BY id DESC LIMIT 300")],
@@ -862,6 +1031,7 @@ def update_task(
     task_id: int,
     request: Request,
     title: str = Form(""),
+    description: str = Form(""),
     due_at: str = Form(""),
     points: str = Form(""),
     column_id: str = Form(""),
@@ -906,11 +1076,12 @@ def update_task(
     db.execute(
         """
         UPDATE tasks
-        SET title = ?, due_at = ?, points = ?, column_id = ?, status = ?, done = ?, position = ?, assignee_id = ?, deal_id = ?, contact_id = ?
+        SET title = ?, description = ?, due_at = ?, points = ?, column_id = ?, status = ?, done = ?, position = ?, assignee_id = ?, deal_id = ?, contact_id = ?
         WHERE id = ?
         """,
         (
             title,
+            description.strip(),
             due_at.strip() or None,
             parse_points(points),
             column,
@@ -924,6 +1095,98 @@ def update_task(
         ),
     )
     flash(request, "Задача сохранена")
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+
+
+def _task_exists(db, task_id: int):
+    return db.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+
+
+@app.post("/tasks/{task_id}/timer/start")
+def start_timer(task_id: int, request: Request, csrf: str = Form(""), db=Depends(get_db)):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    if not _task_exists(db, task_id):
+        flash(request, "Задача не найдена")
+        return RedirectResponse("/tasks", status_code=303)
+    already = db.execute(
+        "SELECT id FROM time_entries WHERE task_id = ? AND seconds IS NULL",
+        (task_id,),
+    ).fetchone()
+    if not already:
+        close_open_timers(db)
+        db.execute(
+            "INSERT INTO time_entries (task_id, started_at) VALUES (?, ?)",
+            (task_id, now_iso()),
+        )
+    flash(request, "Таймер запущен")
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+
+
+@app.post("/tasks/{task_id}/timer/stop")
+def stop_timer(task_id: int, request: Request, csrf: str = Form(""), db=Depends(get_db)):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    if not _task_exists(db, task_id):
+        flash(request, "Задача не найдена")
+        return RedirectResponse("/tasks", status_code=303)
+    close_open_timers(db, task_id)
+    flash(request, "Время записано")
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+
+
+@app.post("/tasks/{task_id}/time")
+def add_time(
+    task_id: int,
+    request: Request,
+    hours: str = Form(""),
+    minutes: str = Form(""),
+    csrf: str = Form(""),
+    db=Depends(get_db),
+):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    if not _task_exists(db, task_id):
+        flash(request, "Задача не найдена")
+        return RedirectResponse("/tasks", status_code=303)
+    hour_count = opt_int(hours) or 0
+    minute_count = opt_int(minutes) or 0
+    if hour_count < 0 or minute_count < 0 or minute_count > 59 or hour_count > 999:
+        flash(request, "Укажите часы и минуты")
+        return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+    seconds = hour_count * 3600 + minute_count * 60
+    if seconds <= 0:
+        flash(request, "Укажите время больше нуля")
+        return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+    moment = now_iso()
+    db.execute(
+        """
+        INSERT INTO time_entries (task_id, started_at, stopped_at, seconds)
+        VALUES (?, ?, ?, ?)
+        """,
+        (task_id, moment, moment, seconds),
+    )
+    flash(request, "Время добавлено")
+    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+
+
+@app.post("/tasks/{task_id}/time/{entry_id}/delete")
+def delete_time(task_id: int, entry_id: int, request: Request, csrf: str = Form(""), db=Depends(get_db)):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    db.execute(
+        "DELETE FROM time_entries WHERE id = ? AND task_id = ?",
+        (entry_id, task_id),
+    )
+    flash(request, "Запись времени удалена")
     return RedirectResponse(f"/tasks/{task_id}", status_code=303)
 
 
