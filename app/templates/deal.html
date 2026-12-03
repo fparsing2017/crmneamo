@@ -78,7 +78,7 @@
             <button type="submit" class="check" title="Отметить">{% if task.done %}✓{% endif %}</button>
           </form>
           <div ondblclick="location.href='/tasks/{{ task.id }}'" title="Двойной клик — редактировать">
-            <div>{{ task.title }}</div>
+            <div>{% if task.critical %}<span class="badge-critical">Критично</span>{% endif %}{{ task.title }}</div>
             {% if task.description %}<div class="note">{{ task.description }}</div>{% endif %}
             <div class="meta">
               {% if task.points %}{{ task.points }} SP · {% endif %}
@@ -99,6 +99,7 @@
         <input type="hidden" name="contact_id" value="{{ deal.contact_id or '' }}">
         <input type="hidden" name="next" value="/deals/{{ deal.id }}">
         <input type="text" name="title" placeholder="Что сделать" required>
+        <label class="checkline"><input type="checkbox" name="critical" value="1"> Критично</label>
         <textarea name="description" rows="2" placeholder="Описание"></textarea>
         <input type="date" name="due_at">
         <select name="assignee_id">

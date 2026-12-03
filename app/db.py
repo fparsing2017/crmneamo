@@ -92,6 +92,7 @@ def init_db() -> None:
                 position INTEGER NOT NULL DEFAULT 0,
                 points INTEGER NOT NULL DEFAULT 0,
                 description TEXT NOT NULL DEFAULT '',
+                critical INTEGER NOT NULL DEFAULT 0,
                 deal_id INTEGER REFERENCES deals(id) ON DELETE CASCADE,
                 contact_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
                 assignee_id INTEGER REFERENCES users(id),
@@ -139,6 +140,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE tasks ADD COLUMN points INTEGER NOT NULL DEFAULT 0")
         if "description" not in task_columns:
             conn.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        if "critical" not in task_columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN critical INTEGER NOT NULL DEFAULT 0")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS time_entries (

@@ -845,7 +845,7 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
     user, redirect = require_user(request, db)
     if redirect:
         return redirect
-    if filter not in {"all", "mine", "overdue"}:
+    if filter not in {"all", "mine", "overdue", "critical"}:
         filter = "all"
     deal = deal.strip()
     deal_id = opt_int(deal)
@@ -861,6 +861,8 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
     elif filter == "overdue":
         where += " AND t.done = 0 AND t.due_at IS NOT NULL AND t.due_at != '' AND t.due_at < ?"
         params.append(today)
+    elif filter == "critical":
+        where += " AND t.critical = 1"
     if deal == "none":
         where += " AND t.deal_id IS NULL"
     elif deal_id is not None:
@@ -918,6 +920,7 @@ def create_task(
     description: str = Form(""),
     due_at: str = Form(""),
     points: str = Form(""),
+    critical: str = Form(""),
     assignee_id: str = Form(""),
     deal_id: str = Form(""),
     contact_id: str = Form(""),
@@ -947,10 +950,10 @@ def create_task(
     ).fetchone()["p"]
     db.execute(
         """
-        INSERT INTO tasks (title, description, due_at, points, done, status, position, column_id, assignee_id, deal_id, contact_id)
-        VALUES (?, ?, ?, ?, 0, 'todo', ?, ?, ?, ?, ?)
+        INSERT INTO tasks (title, description, due_at, points, critical, done, status, position, column_id, assignee_id, deal_id, contact_id)
+        VALUES (?, ?, ?, ?, ?, 0, 'todo', ?, ?, ?, ?, ?)
         """,
-        (title, description.strip(), due, parse_points(points), position, column_id, opt_int(assignee_id) or user["id"], deal, contact),
+        (title, description.strip(), due, parse_points(points), 1 if critical == "1" else 0, position, column_id, opt_int(assignee_id) or user["id"], deal, contact),
     )
     flash(request, "Задача создана")
     return RedirectResponse(safe_next(next, "/tasks"), status_code=303)
@@ -1034,6 +1037,7 @@ def update_task(
     description: str = Form(""),
     due_at: str = Form(""),
     points: str = Form(""),
+    critical: str = Form(""),
     column_id: str = Form(""),
     assignee_id: str = Form(""),
     deal_id: str = Form(""),
@@ -1076,7 +1080,7 @@ def update_task(
     db.execute(
         """
         UPDATE tasks
-        SET title = ?, description = ?, due_at = ?, points = ?, column_id = ?, status = ?, done = ?, position = ?, assignee_id = ?, deal_id = ?, contact_id = ?
+        SET title = ?, description = ?, due_at = ?, points = ?, critical = ?, column_id = ?, status = ?, done = ?, position = ?, assignee_id = ?, deal_id = ?, contact_id = ?
         WHERE id = ?
         """,
         (
@@ -1084,6 +1088,7 @@ def update_task(
             description.strip(),
             due_at.strip() or None,
             parse_points(points),
+            1 if critical == "1" else 0,
             column,
             status,
             done,
@@ -1095,7 +1100,7 @@ def update_task(
         ),
     )
     flash(request, "Задача сохранена")
-    return RedirectResponse(f"/tasks/{task_id}", status_code=303)
+    return RedirectResponse("/tasks", status_code=303)
 
 
 def _task_exists(db, task_id: int):

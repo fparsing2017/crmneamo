@@ -216,6 +216,18 @@ main { padding: 16px 18px 28px; }
 .meta { color: var(--muted); font-size: 12px; margin-top: 4px; }
 .column.success { background: #e5f6ec; }
 .card.overdue { border-color: #f0c2bd; background: #fff6f5; }
+.card.critical { border-color: #e7b4ae; background: #fff6f5; }
+.badge-critical {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: #fde8e6;
+  color: #b42318;
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: 1px;
+}
 .column.lost { background: #eceff1; }
 .column.lost .card { opacity: .85; }
 

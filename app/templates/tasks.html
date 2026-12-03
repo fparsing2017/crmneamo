@@ -10,6 +10,7 @@
       <a href="/tasks{% if deal %}?deal={{ deal }}{% endif %}" {% if filter == "all" %}class="on"{% endif %}>Все</a>
       <a href="/tasks?filter=mine{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "mine" %}class="on"{% endif %}>Мои</a>
       <a href="/tasks?filter=overdue{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "overdue" %}class="on"{% endif %}>Просроченные</a>
+      <a href="/tasks?filter=critical{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "critical" %}class="on"{% endif %}>Критичные</a>
       <a href="/task-columns">Колонки</a>
     </div>
   </div>
@@ -34,6 +35,7 @@
     <input type="text" name="title" placeholder="Новая задача" required>
     <textarea name="description" rows="2" placeholder="Описание"></textarea>
     <input type="number" name="points" min="0" step="1" placeholder="SP" aria-label="Сторипоинты" list="story-points">
+    <label class="checkline"><input type="checkbox" name="critical" value="1"> Критично</label>
     <select name="assignee_id" aria-label="Исполнитель">
       {% for member in users %}
       <option value="{{ member.id }}" {% if member.id == user.id %}selected{% endif %}>{{ member.name }}</option>
@@ -64,8 +66,8 @@
     </header>
     <div class="cards" data-column-id="{{ column.id }}" data-done="{{ column.is_done }}">
       {% for task in cards %}
-      <article class="card {% if task.due_at and not task.done and task.due_at < today %}overdue{% endif %}" data-id="{{ task.id }}" data-points="{{ task.points }}" title="Двойной клик — редактировать" ondblclick="if (!event.target.closest('a')) location.href='/tasks/{{ task.id }}'">
-        <div class="title">{{ task.title }}{% if task.points %} <span class="points">{{ task.points }}</span>{% endif %}{% if task.timer_started %} <span class="time on">идёт {{ task.spent_seconds|duration }}</span>{% elif task.spent_seconds %} <span class="time">{{ task.spent_seconds|duration }}</span>{% endif %}</div>
+      <article class="card {% if task.critical %}critical{% endif %} {% if task.due_at and not task.done and task.due_at < today %}overdue{% endif %}" data-id="{{ task.id }}" data-points="{{ task.points }}" title="Двойной клик — редактировать" ondblclick="if (!event.target.closest('a')) location.href='/tasks/{{ task.id }}'">
+        <div class="title">{% if task.critical %}<span class="badge-critical">Критично</span>{% endif %}{{ task.title }}{% if task.points %} <span class="points">{{ task.points }}</span>{% endif %}{% if task.timer_started %} <span class="time on">идёт {{ task.spent_seconds|duration }}</span>{% elif task.spent_seconds %} <span class="time">{{ task.spent_seconds|duration }}</span>{% endif %}</div>
         {% if task.description %}<div class="note">{{ task.description }}</div>{% endif %}
         <div class="meta">
           {% if task.due_at %}до {{ task.due_at|dmy }}{% else %}без срока{% endif %}
