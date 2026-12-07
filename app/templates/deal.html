@@ -77,8 +77,31 @@
             <input type="hidden" name="next" value="/deals/{{ deal.id }}">
             <button type="submit" class="check" title="Отметить">{% if task.done %}✓{% endif %}</button>
           </form>
-          <div ondblclick="location.href='/tasks/{{ task.id }}'" title="Двойной клик — редактировать">
-            <div>{% if task.critical %}<span class="badge-critical">Критично</span>{% endif %}{{ task.title }}</div>
+          <div ondblclick="if (!event.target.closest('a, button, form, .menu')) location.href='/tasks/{{ task.id }}'" title="Двойной клик — редактировать">
+            <div class="title-line">
+              <span>{% if task.critical %}<span class="badge-critical">Критично</span>{% endif %}{{ task.title }}</span>
+              <div class="menu">
+                <button type="button" class="menu-btn" aria-label="Действия">⋮</button>
+                <div class="menu-list" hidden>
+                  <a href="/tasks/{{ task.id }}">Открыть</a>
+                  <form method="post" action="/tasks/{{ task.id }}/critical">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <input type="hidden" name="next" value="/deals/{{ deal.id }}">
+                    <button type="submit">{% if task.critical %}Снять критичность{% else %}Критично{% endif %}</button>
+                  </form>
+                  <form method="post" action="/tasks/{{ task.id }}/archive">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <input type="hidden" name="next" value="/deals/{{ deal.id }}">
+                    <button type="submit">В архив</button>
+                  </form>
+                  <form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Удалить задачу?')">
+                    <input type="hidden" name="csrf" value="{{ csrf }}">
+                    <input type="hidden" name="next" value="/deals/{{ deal.id }}">
+                    <button type="submit" class="danger">Удалить</button>
+                  </form>
+                </div>
+              </div>
+            </div>
             {% if task.description %}<div class="note">{{ task.description }}</div>{% endif %}
             <div class="meta">
               {% if task.points %}{{ task.points }} SP · {% endif %}

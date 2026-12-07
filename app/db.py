@@ -1,5 +1,6 @@
 import os
 import sqlite3
+from datetime import datetime
 from pathlib import Path
 
 import bcrypt
@@ -93,6 +94,8 @@ def init_db() -> None:
                 points INTEGER NOT NULL DEFAULT 0,
                 description TEXT NOT NULL DEFAULT '',
                 critical INTEGER NOT NULL DEFAULT 0,
+                done_at TEXT,
+                archived INTEGER NOT NULL DEFAULT 0,
                 deal_id INTEGER REFERENCES deals(id) ON DELETE CASCADE,
                 contact_id INTEGER REFERENCES contacts(id) ON DELETE SET NULL,
                 assignee_id INTEGER REFERENCES users(id),
@@ -142,6 +145,25 @@ def init_db() -> None:
             conn.execute("ALTER TABLE tasks ADD COLUMN description TEXT NOT NULL DEFAULT ''")
         if "critical" not in task_columns:
             conn.execute("ALTER TABLE tasks ADD COLUMN critical INTEGER NOT NULL DEFAULT 0")
+        if "done_at" not in task_columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN done_at TEXT")
+            conn.execute(
+                "UPDATE tasks SET done_at = ? WHERE done = 1",
+                (datetime.now().astimezone().isoformat(timespec="seconds"),),
+            )
+        if "archived" not in task_columns:
+            conn.execute("ALTER TABLE tasks ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES ('archive_days', '7')"
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS time_entries (

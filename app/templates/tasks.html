@@ -11,6 +11,7 @@
       <a href="/tasks?filter=mine{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "mine" %}class="on"{% endif %}>Мои</a>
       <a href="/tasks?filter=overdue{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "overdue" %}class="on"{% endif %}>Просроченные</a>
       <a href="/tasks?filter=critical{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "critical" %}class="on"{% endif %}>Критичные</a>
+      {% if archive_days %}<button type="button" class="archive-toggle">Архив · {{ archive_count }}</button>{% endif %}
       <a href="/task-columns">Колонки</a>
     </div>
   </div>
@@ -54,6 +55,11 @@
     <button type="submit">Добавить</button>
   </form>
 </section>
+{% if archive_days %}
+<section class="archive" data-url="/tasks/archive{{ board_query }}">
+  <div class="archive-body" hidden></div>
+</section>
+{% endif %}
 <div class="board">
   {% for column in columns %}
   {% set cards = by_column.get(column.id, []) %}
@@ -66,7 +72,28 @@
     </header>
     <div class="cards" data-column-id="{{ column.id }}" data-done="{{ column.is_done }}">
       {% for task in cards %}
-      <article class="card {% if task.critical %}critical{% endif %} {% if task.due_at and not task.done and task.due_at < today %}overdue{% endif %}" data-id="{{ task.id }}" data-points="{{ task.points }}" title="Двойной клик — редактировать" ondblclick="if (!event.target.closest('a')) location.href='/tasks/{{ task.id }}'">
+      <article class="card {% if task.critical %}critical{% endif %} {% if task.due_at and not task.done and task.due_at < today %}overdue{% endif %}" data-id="{{ task.id }}" data-points="{{ task.points }}" title="Двойной клик — редактировать" ondblclick="if (!event.target.closest('a, button, form, .menu')) location.href='/tasks/{{ task.id }}'">
+        <div class="menu">
+          <button type="button" class="menu-btn" aria-label="Действия">⋮</button>
+          <div class="menu-list" hidden>
+            <a href="/tasks/{{ task.id }}">Открыть</a>
+            <form method="post" action="/tasks/{{ task.id }}/critical">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="/tasks{{ board_query }}">
+              <button type="submit">{% if task.critical %}Снять критичность{% else %}Критично{% endif %}</button>
+            </form>
+            <form method="post" action="/tasks/{{ task.id }}/archive">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="/tasks{{ board_query }}">
+              <button type="submit">В архив</button>
+            </form>
+            <form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Удалить задачу?')">
+              <input type="hidden" name="csrf" value="{{ csrf }}">
+              <input type="hidden" name="next" value="/tasks{{ board_query }}">
+              <button type="submit" class="danger">Удалить</button>
+            </form>
+          </div>
+        </div>
         <div class="title">{% if task.critical %}<span class="badge-critical">Критично</span>{% endif %}{{ task.title }}{% if task.points %} <span class="points">{{ task.points }}</span>{% endif %}{% if task.timer_started %} <span class="time on">идёт {{ task.spent_seconds|duration }}</span>{% elif task.spent_seconds %} <span class="time">{{ task.spent_seconds|duration }}</span>{% endif %}</div>
         {% if task.description %}<div class="note">{{ task.description }}</div>{% endif %}
         <div class="meta">

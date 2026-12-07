@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="csrf" content="{{ csrf }}">
   <title>{% block title %}CRM{% endblock %}</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -34,5 +35,26 @@
     {% block body %}{% endblock %}
   </main>
   {% block scripts %}{% endblock %}
+  <script>
+    document.addEventListener("click", (event) => {
+      const button = event.target.closest(".menu-btn");
+      if (button) {
+        event.preventDefault();
+        event.stopPropagation();
+        const list = button.parentElement.querySelector(".menu-list");
+        const willOpen = list.hidden;
+        document.querySelectorAll(".menu-list").forEach((node) => {
+          node.hidden = true;
+        });
+        list.hidden = !willOpen;
+        return;
+      }
+      if (!event.target.closest(".menu-list")) {
+        document.querySelectorAll(".menu-list").forEach((node) => {
+          node.hidden = true;
+        });
+      }
+    });
+  </script>
 </body>
 </html>

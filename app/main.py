@@ -1,7 +1,7 @@
 import os
 import time
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 import bcrypt
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
@@ -73,6 +73,49 @@ def clock(value) -> str:
 
 def now_iso() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def archive_days(db) -> int:
+    row = db.execute("SELECT value FROM settings WHERE key = 'archive_days'").fetchone()
+    if not row:
+        return 7
+    try:
+        days = int(row["value"])
+    except (TypeError, ValueError):
+        return 7
+    if days < 0:
+        return 7
+    return min(days, 3650)
+
+
+def archive_predicate(cutoff):
+    if cutoff:
+        return (
+            "(t.archived = 1 OR (t.done = 1 AND t.done_at IS NOT NULL AND t.done_at <= ?))",
+            [cutoff],
+        )
+    return "t.archived = 1", []
+
+
+def is_archived(db, task) -> bool:
+    if task.get("archived"):
+        return True
+    cutoff = archive_cutoff(archive_days(db))
+    return bool(cutoff and task.get("done") and task.get("done_at") and task["done_at"] <= cutoff)
+
+
+def archive_cutoff(days: int):
+    if days <= 0:
+        return None
+    return (datetime.now().astimezone() - timedelta(days=days)).isoformat(timespec="seconds")
+
+
+def next_done_at(was_done, current, becoming_done: int):
+    if not becoming_done:
+        return None
+    if was_done and current:
+        return current
+    return now_iso()
 
 
 def elapsed_seconds(started_at) -> int:
@@ -554,18 +597,19 @@ def deal_page(deal_id: int, request: Request, db=Depends(get_db)):
         if redirect:
             return redirect
         return RedirectResponse("/", status_code=303)
-    tasks = [
-        dict(r)
-        for r in db.execute(
-            """
+    cutoff = archive_cutoff(archive_days(db))
+    hidden, hidden_params = archive_predicate(cutoff)
+    deal_sql = """
             SELECT t.*, u.name AS assignee_name
             FROM tasks t
             LEFT JOIN users u ON u.id = t.assignee_id
             WHERE t.deal_id = ?
-            ORDER BY t.done, t.due_at IS NULL, t.due_at, t.id
-            """,
-            (deal_id,),
-        )
+    """
+    deal_params: list = [deal_id, *hidden_params]
+    deal_sql += f" AND NOT {hidden} ORDER BY t.done, t.due_at IS NULL, t.due_at, t.id"
+    tasks = [
+        dict(r)
+        for r in db.execute(deal_sql, deal_params)
     ]
     attach_time(db, tasks)
     return render(
@@ -840,16 +884,14 @@ def board_query(filter_name: str, deal: str) -> str:
     return ("?" + "&".join(parts)) if parts else ""
 
 
-@app.get("/tasks")
-def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends(get_db)):
-    user, redirect = require_user(request, db)
-    if redirect:
-        return redirect
+def task_scope(db, user, filter: str, deal: str):
     if filter not in {"all", "mine", "overdue", "critical"}:
         filter = "all"
-    deal = deal.strip()
+    deal = (deal or "").strip()
     deal_id = opt_int(deal)
-    if deal != "none" and (deal_id is None or not db.execute("SELECT id FROM deals WHERE id = ?", (deal_id,)).fetchone()):
+    if deal != "none" and (
+        deal_id is None or not db.execute("SELECT id FROM deals WHERE id = ?", (deal_id,)).fetchone()
+    ):
         deal = ""
         deal_id = None
     where = "1 = 1"
@@ -868,6 +910,39 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
     elif deal_id is not None:
         where += " AND t.deal_id = ?"
         params.append(deal_id)
+    days = archive_days(db)
+    cutoff = archive_cutoff(days)
+    hidden, hidden_params = archive_predicate(cutoff)
+    board_where = where + f" AND NOT {hidden}"
+    board_params = [*params, *hidden_params]
+    archive_where = where + f" AND {hidden}"
+    archive_params = [*params, *hidden_params]
+    return {
+        "filter": filter,
+        "deal": deal,
+        "today": today,
+        "days": days,
+        "board_where": board_where,
+        "board_params": board_params,
+        "archive_where": archive_where,
+        "archive_params": archive_params,
+    }
+
+
+@app.get("/tasks")
+def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends(get_db)):
+    user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    scope = task_scope(db, user, filter, deal)
+    filter = scope["filter"]
+    deal = scope["deal"]
+    today = scope["today"]
+    days = scope["days"]
+    archive_count = db.execute(
+        f"SELECT COUNT(*) AS n FROM tasks t WHERE {scope['archive_where']}",
+        scope["archive_params"],
+    ).fetchone()["n"]
     rows = [
         dict(r)
         for r in db.execute(
@@ -877,10 +952,10 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
             LEFT JOIN users u ON u.id = t.assignee_id
             LEFT JOIN deals d ON d.id = t.deal_id
             LEFT JOIN contacts c ON c.id = t.contact_id
-            WHERE {where}
+            WHERE {scope["board_where"]}
             ORDER BY t.position, t.id
             """,
-            params,
+            scope["board_params"],
         )
     ]
     attach_time(db, rows)
@@ -904,6 +979,8 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
             "filter": filter,
             "deal": deal,
             "board_query": board_query(filter, deal),
+            "archive_count": archive_count,
+            "archive_days": days,
             "users": users_list(db),
             "deals": [
                 dict(r)
@@ -911,6 +988,147 @@ def tasks_page(request: Request, filter: str = "all", deal: str = "", db=Depends
             ],
         },
     )
+
+
+@app.get("/tasks/archive")
+def tasks_archive(
+    request: Request,
+    filter: str = "all",
+    deal: str = "",
+    offset: int = 0,
+    db=Depends(get_db),
+):
+    user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    if offset < 0:
+        offset = 0
+    scope = task_scope(db, user, filter, deal)
+    page_size = 30
+    rows = [
+        dict(r)
+        for r in db.execute(
+            f"""
+            SELECT t.*, u.name AS assignee_name, d.title AS deal_title
+            FROM tasks t
+            LEFT JOIN users u ON u.id = t.assignee_id
+            LEFT JOIN deals d ON d.id = t.deal_id
+            WHERE {scope["archive_where"]}
+            ORDER BY t.done_at DESC, t.id DESC
+            LIMIT ? OFFSET ?
+            """,
+            [*scope["archive_params"], page_size + 1, offset],
+        )
+    ]
+    has_more = len(rows) > page_size
+    rows = rows[:page_size]
+    attach_time(db, rows)
+    return templates.TemplateResponse(
+        request,
+        "archive.html",
+        {
+            "csrf": csrf_token(request),
+            "tasks": rows,
+            "has_more": has_more,
+            "next_offset": offset + page_size,
+            "empty": offset == 0 and not rows,
+            "next": "/tasks" + board_query(scope["filter"], scope["deal"]),
+        },
+    )
+
+
+@app.post("/tasks/{task_id}/restore")
+def restore_task(
+    task_id: int,
+    request: Request,
+    next: str = Form(""),
+    csrf: str = Form(""),
+    db=Depends(get_db),
+):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    if not db.execute("SELECT id FROM tasks WHERE id = ?", (task_id,)).fetchone():
+        flash(request, "Задача не найдена")
+        return RedirectResponse("/tasks", status_code=303)
+    column = done_column_id(db)
+    position = db.execute(
+        "SELECT COALESCE(MAX(position), -1) + 1 AS p FROM tasks WHERE column_id = ?",
+        (column,),
+    ).fetchone()["p"]
+    db.execute(
+        """
+        UPDATE tasks
+        SET column_id = ?, done = 1, status = 'done', position = ?, done_at = ?, archived = 0
+        WHERE id = ?
+        """,
+        (column, position, now_iso(), task_id),
+    )
+    flash(request, "Задача возвращена на доску")
+    return RedirectResponse(safe_next(next, "/tasks"), status_code=303)
+
+
+@app.post("/tasks/{task_id}/archive")
+def archive_task(
+    task_id: int,
+    request: Request,
+    next: str = Form(""),
+    csrf: str = Form(""),
+    db=Depends(get_db),
+):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    row = db.execute("SELECT id, done, done_at, column_id FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if not row:
+        flash(request, "Задача не найдена")
+        return RedirectResponse("/tasks", status_code=303)
+    column = db.execute("SELECT is_done FROM task_columns WHERE id = ?", (row["column_id"],)).fetchone()
+    if not row["done"] or not column or not column["is_done"]:
+        done_column = done_column_id(db)
+        done_at = now_iso()
+        position = db.execute(
+            "SELECT COALESCE(MAX(position), -1) + 1 AS p FROM tasks WHERE column_id = ?",
+            (done_column,),
+        ).fetchone()["p"]
+        db.execute(
+            """
+            UPDATE tasks
+            SET column_id = ?, done = 1, status = 'done', position = ?, done_at = ?, archived = 1
+            WHERE id = ?
+            """,
+            (done_column, position, done_at, task_id),
+        )
+    else:
+        db.execute(
+            "UPDATE tasks SET done_at = ?, archived = 1 WHERE id = ?",
+            (row["done_at"] or now_iso(), task_id),
+        )
+    flash(request, "Задача в архиве")
+    return RedirectResponse(safe_next(next, "/tasks"), status_code=303)
+
+
+@app.post("/tasks/{task_id}/critical")
+def toggle_critical(
+    task_id: int,
+    request: Request,
+    next: str = Form(""),
+    csrf: str = Form(""),
+    db=Depends(get_db),
+):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    row = db.execute("SELECT critical FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    if not row:
+        flash(request, "Задача не найдена")
+        return RedirectResponse("/tasks", status_code=303)
+    db.execute("UPDATE tasks SET critical = ? WHERE id = ?", (0 if row["critical"] else 1, task_id))
+    flash(request, "Пометка снята" if row["critical"] else "Задача помечена как критичная")
+    return RedirectResponse(safe_next(next, "/tasks"), status_code=303)
 
 
 @app.post("/tasks")
@@ -979,9 +1197,11 @@ def reorder_tasks(body: TaskReorderBody, request: Request, db=Depends(get_db)):
     done = 1 if column["is_done"] else 0
     status = "done" if done else "todo"
     for index, task_id in enumerate(body.order):
+        current = db.execute("SELECT done, done_at FROM tasks WHERE id = ?", (task_id,)).fetchone()
+        done_at = next_done_at(current["done"], current["done_at"], done) if current else None
         db.execute(
-            "UPDATE tasks SET column_id = ?, done = ?, status = ?, position = ? WHERE id = ?",
-            (body.column_id, done, status, index, task_id),
+            "UPDATE tasks SET column_id = ?, done = ?, status = ?, position = ?, done_at = ? WHERE id = ?",
+            (body.column_id, done, status, index, done_at, task_id),
         )
     return {"ok": True}
 
@@ -1022,6 +1242,7 @@ def task_page(task_id: int, request: Request, db=Depends(get_db)):
         db,
         "task.html",
         task=task,
+        in_archive=is_archived(db, task),
         entries=entries,
         columns=task_columns_list(db),
         users=users_list(db),
@@ -1065,6 +1286,7 @@ def update_task(
         column_row = db.execute("SELECT * FROM task_columns WHERE id = ?", (column,)).fetchone()
     done = 1 if column_row and column_row["is_done"] else 0
     status = "done" if done else "todo"
+    done_at = next_done_at(current["done"], current["done_at"], done)
     position = current["position"]
     if column != current["column_id"]:
         position = db.execute(
@@ -1080,7 +1302,7 @@ def update_task(
     db.execute(
         """
         UPDATE tasks
-        SET title = ?, description = ?, due_at = ?, points = ?, critical = ?, column_id = ?, status = ?, done = ?, position = ?, assignee_id = ?, deal_id = ?, contact_id = ?
+        SET title = ?, description = ?, due_at = ?, points = ?, critical = ?, column_id = ?, status = ?, done = ?, done_at = ?, archived = ?, position = ?, assignee_id = ?, deal_id = ?, contact_id = ?
         WHERE id = ?
         """,
         (
@@ -1092,6 +1314,8 @@ def update_task(
             column,
             status,
             done,
+            done_at,
+            0 if not done else current["archived"],
             position,
             opt_int(assignee_id),
             deal,
@@ -1196,14 +1420,20 @@ def delete_time(task_id: int, entry_id: int, request: Request, csrf: str = Form(
 
 
 @app.post("/tasks/{task_id}/delete")
-def delete_task(task_id: int, request: Request, csrf: str = Form(""), db=Depends(get_db)):
+def delete_task(
+    task_id: int,
+    request: Request,
+    next: str = Form(""),
+    csrf: str = Form(""),
+    db=Depends(get_db),
+):
     _user, redirect = require_user(request, db)
     if redirect:
         return redirect
     check_csrf(request, csrf)
     db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
     flash(request, "Задача удалена")
-    return RedirectResponse("/tasks", status_code=303)
+    return RedirectResponse(safe_next(next, "/tasks"), status_code=303)
 
 
 @app.post("/tasks/{task_id}/toggle")
@@ -1218,7 +1448,7 @@ def toggle_task(
     if redirect:
         return redirect
     check_csrf(request, csrf)
-    row = db.execute("SELECT done FROM tasks WHERE id = ?", (task_id,)).fetchone()
+    row = db.execute("SELECT done, done_at FROM tasks WHERE id = ?", (task_id,)).fetchone()
     if row:
         column = open_column_id(db) if row["done"] else done_column_id(db)
         done = 0 if row["done"] else 1
@@ -1228,8 +1458,8 @@ def toggle_task(
             (column,),
         ).fetchone()["p"]
         db.execute(
-            "UPDATE tasks SET column_id = ?, done = ?, status = ?, position = ? WHERE id = ?",
-            (column, done, status, position, task_id),
+            "UPDATE tasks SET column_id = ?, done = ?, status = ?, position = ?, done_at = ? WHERE id = ?",
+            (column, done, status, position, next_done_at(row["done"], row["done_at"], done), task_id),
         )
     return RedirectResponse(safe_next(next, "/tasks"), status_code=303)
 
@@ -1248,8 +1478,35 @@ def task_columns_page(request: Request, db=Depends(get_db)):
             "flash": pop_flash(request),
             "today": date.today().isoformat(),
             "columns": task_columns_with_counts(db),
+            "archive_days": archive_days(db),
         },
     )
+
+
+@app.post("/task-columns/settings")
+def save_archive_days(
+    request: Request,
+    days: str = Form("7"),
+    csrf: str = Form(""),
+    db=Depends(get_db),
+):
+    _user, redirect = require_user(request, db)
+    if redirect:
+        return redirect
+    check_csrf(request, csrf)
+    number = opt_int(days)
+    if number is None or number < 0 or number > 3650:
+        flash(request, "Укажите число дней от 0 до 3650")
+        return RedirectResponse("/task-columns", status_code=303)
+    db.execute(
+        """
+        INSERT INTO settings (key, value) VALUES ('archive_days', ?)
+        ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """,
+        (str(number),),
+    )
+    flash(request, "Срок архива сохранён" if number else "Автоархив выключен")
+    return RedirectResponse("/task-columns", status_code=303)
 
 
 @app.post("/task-columns")
@@ -1307,10 +1564,16 @@ def update_task_column(
         "UPDATE task_columns SET name = ?, color = ?, is_done = ? WHERE id = ?",
         (name, parse_color(color), done, column_id),
     )
-    db.execute(
-        "UPDATE tasks SET done = ?, status = ? WHERE column_id = ?",
-        (done, "done" if done else "todo", column_id),
-    )
+    if done:
+        db.execute(
+            "UPDATE tasks SET done = 1, status = 'done', done_at = COALESCE(done_at, ?) WHERE column_id = ?",
+            (now_iso(), column_id),
+        )
+    else:
+        db.execute(
+            "UPDATE tasks SET done = 0, status = 'todo', done_at = NULL WHERE column_id = ?",
+            (column_id,),
+        )
     flash(request, "Колонка сохранена")
     return RedirectResponse("/task-columns", status_code=303)
 
@@ -1379,14 +1642,25 @@ def delete_task_column(
             (target,),
         ).fetchone()["p"]
         tasks = db.execute(
-            "SELECT id FROM tasks WHERE column_id = ? ORDER BY position, id",
+            "SELECT id, done, done_at FROM tasks WHERE column_id = ? ORDER BY position, id",
             (column_id,),
         ).fetchall()
         done = 1 if target_row["is_done"] else 0
         for offset, task in enumerate(tasks):
             db.execute(
-                "UPDATE tasks SET column_id = ?, position = ?, done = ?, status = ? WHERE id = ?",
-                (target, start + offset, done, "done" if done else "todo", task["id"]),
+                """
+                UPDATE tasks
+                SET column_id = ?, position = ?, done = ?, status = ?, done_at = ?
+                WHERE id = ?
+                """,
+                (
+                    target,
+                    start + offset,
+                    done,
+                    "done" if done else "todo",
+                    next_done_at(task["done"], task["done_at"], done),
+                    task["id"],
+                ),
             )
     db.execute("DELETE FROM task_columns WHERE id = ?", (column_id,))
     reindex_task_columns(db)

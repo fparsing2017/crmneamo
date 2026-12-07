@@ -1,0 +1,35 @@
+{% if empty %}
+<p class="muted">В архиве пока пусто</p>
+{% endif %}
+{% for task in tasks %}
+<article class="archive-item">
+  <div>
+    <div class="title">{% if task.critical %}<span class="badge-critical">Критично</span>{% endif %}{{ task.title }}</div>
+    <div class="meta">
+      в колонке «готово»
+      {% if task.done_at %} · с {{ task.done_at|clock }}{% endif %}
+      {% if task.assignee_name %} · {{ task.assignee_name }}{% endif %}
+      {% if task.deal_title %} · <a href="/deals/{{ task.deal_id }}">{{ task.deal_title }}</a>{% endif %}
+    </div>
+  </div>
+  <div class="menu">
+    <button type="button" class="menu-btn" aria-label="Действия">⋮</button>
+    <div class="menu-list" hidden>
+      <a href="/tasks/{{ task.id }}">Открыть</a>
+      <form method="post" action="/tasks/{{ task.id }}/restore">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <button type="submit">Вернуть</button>
+      </form>
+      <form method="post" action="/tasks/{{ task.id }}/delete" onsubmit="return confirm('Удалить задачу?')">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="next" value="{{ next }}">
+        <button type="submit" class="danger">Удалить</button>
+      </form>
+    </div>
+  </div>
+</article>
+{% endfor %}
+{% if has_more %}
+<button type="button" class="secondary" data-archive-more data-offset="{{ next_offset }}">Показать ещё</button>
+{% endif %}

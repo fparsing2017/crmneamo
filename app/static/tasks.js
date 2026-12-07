@@ -127,6 +127,10 @@
   document.querySelectorAll(".board .card").forEach((card) => {
     card.draggable = true;
     card.addEventListener("dragstart", (event) => {
+      if (event.target.closest(".menu")) {
+        event.preventDefault();
+        return;
+      }
       dragged = card;
       origin = card.parentElement;
       moved = false;
@@ -165,5 +169,48 @@
       event.preventDefault();
       moveCard(column.querySelector(".cards"), event.clientY);
     });
+  });
+})();
+
+(function () {
+  const toggle = document.querySelector(".archive-toggle");
+  const body = document.querySelector(".archive-body");
+  const archive = document.querySelector(".archive");
+  if (!toggle || !body || !archive) return;
+  let loaded = false;
+
+  function moreUrl(offset) {
+    const url = new URL(archive.dataset.url, window.location.origin);
+    url.searchParams.set("offset", offset);
+    return url;
+  }
+
+  async function fill(target, offset, replaceButton) {
+    const response = await fetch(moreUrl(offset), { headers: { Accept: "text/html" } });
+    if (!response.ok) return;
+    const html = await response.text();
+    if (replaceButton) {
+      replaceButton.insertAdjacentHTML("beforebegin", html);
+      replaceButton.remove();
+    } else {
+      target.innerHTML = html;
+    }
+  }
+
+  toggle.addEventListener("click", async () => {
+    const open = body.hidden;
+    body.hidden = !open;
+    toggle.classList.toggle("on", open);
+    if (open && !loaded) {
+      loaded = true;
+      await fill(body, 0, null);
+    }
+  });
+
+  body.addEventListener("click", async (event) => {
+    const more = event.target.closest("[data-archive-more]");
+    if (!more) return;
+    more.disabled = true;
+    await fill(body, more.dataset.offset, more);
   });
 })();

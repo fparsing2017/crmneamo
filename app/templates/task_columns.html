@@ -6,9 +6,17 @@
 <section class="toolbar">
   <div>
     <h1>Колонки задач</h1>
-    <p class="muted">Порядок сверху вниз — слева направо на доске. Колонка «Готово» считает задачу сделанной.</p>
+    <p class="muted">Порядок сверху вниз — слева направо на доске. Колонка «Готово» считает задачу сделанной. Готовая задача уходит в архив через указанное число дней с момента, когда она стала готовой. 0 — не убирать.</p>
   </div>
 </section>
+<form class="panel stage-create" method="post" action="/task-columns/settings">
+  <h2>Архив</h2>
+  <input type="hidden" name="csrf" value="{{ csrf }}">
+  <label>Дней в колонке «Готово»
+    <input type="number" name="days" min="0" max="3650" step="1" value="{{ archive_days }}" required>
+  </label>
+  <button type="submit">Сохранить</button>
+</form>
 <form class="panel stage-create" method="post" action="/task-columns">
   <h2>Новая колонка</h2>
   <input type="hidden" name="csrf" value="{{ csrf }}">

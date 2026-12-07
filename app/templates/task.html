@@ -6,6 +6,9 @@
 <div class="split">
   <form class="panel" method="post" action="/tasks/{{ task.id }}">
     <h1>Задача</h1>
+    {% if in_archive %}
+    <p class="muted">В архиве. Колонка не меняется: задача по-прежнему в «{% for column in columns if column.id == task.column_id %}{{ column.name }}{% endfor %}».</p>
+    {% endif %}
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Текст
       <input type="text" name="title" value="{{ task.title }}" required>
@@ -52,6 +55,12 @@
     </div>
   </form>
   <div class="stack">
+    {% if in_archive %}
+    <form class="panel" method="post" action="/tasks/{{ task.id }}/restore">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <button type="submit" class="secondary">Вернуть на доску</button>
+    </form>
+    {% endif %}
     <section class="panel">
       <h2>Фактическое время</h2>
       <p class="spent" data-base="{{ task.tracked_seconds }}" data-started="{{ task.timer_started or '' }}">{{ task.spent_seconds|duration }}</p>
