@@ -30,6 +30,4 @@
   </div>
 </article>
 {% endfor %}
-{% if has_more %}
-<button type="button" class="secondary" data-archive-more data-offset="{{ next_offset }}">Показать ещё</button>
-{% endif %}
+{% if has_more %}<span data-has-more hidden></span>{% endif %}

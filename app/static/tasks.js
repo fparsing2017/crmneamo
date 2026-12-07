@@ -127,7 +127,7 @@
   document.querySelectorAll(".board .card").forEach((card) => {
     card.draggable = true;
     card.addEventListener("dragstart", (event) => {
-      if (event.target.closest(".menu")) {
+      if (event.target.closest(".menu, a")) {
         event.preventDefault();
         return;
       }
@@ -164,6 +164,7 @@
   });
 
   document.querySelectorAll(".board .column").forEach((column) => {
+    if (column.dataset.archive) return;
     column.addEventListener("dragover", (event) => {
       if (!dragged) return;
       event.preventDefault();
@@ -173,44 +174,43 @@
 })();
 
 (function () {
-  const toggle = document.querySelector(".archive-toggle");
-  const body = document.querySelector(".archive-body");
-  const archive = document.querySelector(".archive");
-  if (!toggle || !body || !archive) return;
-  let loaded = false;
+  const column = document.querySelector(".column.archive");
+  if (!column) return;
+  const toggle = column.querySelector(".archive-toggle");
+  const body = column.querySelector(".cards");
+  let offset = 0;
+  let loading = false;
+  let finished = false;
 
-  function moreUrl(offset) {
-    const url = new URL(archive.dataset.url, window.location.origin);
-    url.searchParams.set("offset", offset);
+  function pageUrl() {
+    const url = new URL(column.dataset.url, window.location.origin);
+    url.searchParams.set("offset", String(offset));
     return url;
   }
 
-  async function fill(target, offset, replaceButton) {
-    const response = await fetch(moreUrl(offset), { headers: { Accept: "text/html" } });
+  async function load() {
+    if (loading || finished || column.classList.contains("collapsed")) return;
+    loading = true;
+    const response = await fetch(pageUrl(), { headers: { Accept: "text/html" } });
+    loading = false;
     if (!response.ok) return;
-    const html = await response.text();
-    if (replaceButton) {
-      replaceButton.insertAdjacentHTML("beforebegin", html);
-      replaceButton.remove();
-    } else {
-      target.innerHTML = html;
-    }
+    const holder = document.createElement("div");
+    holder.innerHTML = await response.text();
+    const more = holder.querySelector("[data-has-more]");
+    if (more) more.remove();
+    else finished = true;
+    const added = holder.children.length;
+    while (holder.firstChild) body.appendChild(holder.firstChild);
+    offset += added;
+    if (!finished && body.scrollHeight <= body.clientHeight + 8) load();
   }
 
-  toggle.addEventListener("click", async () => {
-    const open = body.hidden;
-    body.hidden = !open;
-    toggle.classList.toggle("on", open);
-    if (open && !loaded) {
-      loaded = true;
-      await fill(body, 0, null);
-    }
+  toggle.addEventListener("click", () => {
+    column.classList.toggle("collapsed");
+    if (!column.classList.contains("collapsed") && offset === 0) load();
   });
 
-  body.addEventListener("click", async (event) => {
-    const more = event.target.closest("[data-archive-more]");
-    if (!more) return;
-    more.disabled = true;
-    await fill(body, more.dataset.offset, more);
+  body.addEventListener("scroll", () => {
+    if (body.scrollTop + body.clientHeight >= body.scrollHeight - 48) load();
   });
 })();

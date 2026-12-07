@@ -15,6 +15,8 @@
     </label>
     <label>Описание
       <textarea name="description" rows="5">{{ task.description }}</textarea>
+      {% set chips = task.description|link_chips %}
+      <div class="link-row" id="desc-links" {% if not chips %}hidden{% endif %}>{{ chips }}</div>
     </label>
     <label>Срок
       <input type="date" name="due_at" value="{{ task.due_at or '' }}">
@@ -129,6 +131,29 @@ if (spent && spent.dataset.started) {
   };
   tick();
   setInterval(tick, 1000);
+}
+const area = document.querySelector('textarea[name="description"]');
+const row = document.getElementById("desc-links");
+if (area && row) {
+  const pattern = /(?:https?:\/\/|www\.)[^\s<]+/gi;
+  const paint = () => {
+    row.replaceChildren();
+    const seen = new Set();
+    for (const token of area.value.match(pattern) || []) {
+      const trimmed = token.replace(/[.,;:!?)\]]+$/, "");
+      if (!trimmed || seen.has(trimmed)) continue;
+      seen.add(trimmed);
+      const link = document.createElement("a");
+      link.href = /^https?:\/\//i.test(trimmed) ? trimmed : "https://" + trimmed;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = trimmed;
+      row.appendChild(link);
+    }
+    row.hidden = seen.size === 0;
+  };
+  area.addEventListener("input", paint);
+  paint();
 }
 </script>
 {% endblock %}

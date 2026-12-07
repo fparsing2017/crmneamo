@@ -1,4 +1,5 @@
 import os
+import re
 import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
@@ -9,6 +10,7 @@ from pydantic import BaseModel
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 from pathlib import Path
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -181,6 +183,47 @@ def close_open_timers(db, task_id: int | None = None) -> None:
         )
 
 
+_URL = re.compile(r"(?<![\w/])((?:https?://|www\.)[^\s<]+)", re.IGNORECASE)
+
+
+def linkify(value):
+    raw = str(value or "")
+    pieces = []
+    last = 0
+    for match in _URL.finditer(raw):
+        pieces.append(escape(raw[last:match.start()]))
+        token = match.group(1)
+        trimmed = token.rstrip(".,;:!?)]}")
+        tail = token[len(trimmed):]
+        href = trimmed if trimmed.lower().startswith(("http://", "https://")) else "https://" + trimmed
+        pieces.append(
+            Markup(
+                f'<a href="{escape(href)}" target="_blank" rel="noopener noreferrer">{escape(trimmed)}</a>'
+            )
+        )
+        pieces.append(escape(tail))
+        last = match.end()
+    pieces.append(escape(raw[last:]))
+    return Markup("").join(pieces)
+
+
+def link_chips(value):
+    seen = []
+    for match in _URL.finditer(str(value or "")):
+        token = match.group(1).rstrip(".,;:!?)]}")
+        if token and token not in seen:
+            seen.append(token)
+    chips = []
+    for trimmed in seen:
+        href = trimmed if trimmed.lower().startswith(("http://", "https://")) else "https://" + trimmed
+        chips.append(
+            Markup(
+                f'<a href="{escape(href)}" target="_blank" rel="noopener noreferrer">{escape(trimmed)}</a>'
+            )
+        )
+    return Markup("").join(chips)
+
+
 def dmy(value) -> str:
     if not value:
         return ""
@@ -195,6 +238,8 @@ templates.env.filters["dmy"] = dmy
 templates.env.filters["duration"] = duration
 templates.env.filters["clock"] = clock
 templates.env.filters["tg"] = telegram_url
+templates.env.filters["linkify"] = linkify
+templates.env.filters["link_chips"] = link_chips
 
 
 @asynccontextmanager
@@ -1004,7 +1049,7 @@ def tasks_archive(
     if offset < 0:
         offset = 0
     scope = task_scope(db, user, filter, deal)
-    page_size = 30
+    page_size = 10
     rows = [
         dict(r)
         for r in db.execute(

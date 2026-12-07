@@ -11,7 +11,6 @@
       <a href="/tasks?filter=mine{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "mine" %}class="on"{% endif %}>Мои</a>
       <a href="/tasks?filter=overdue{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "overdue" %}class="on"{% endif %}>Просроченные</a>
       <a href="/tasks?filter=critical{% if deal %}&deal={{ deal }}{% endif %}" {% if filter == "critical" %}class="on"{% endif %}>Критичные</a>
-      {% if archive_days %}<button type="button" class="archive-toggle">Архив · {{ archive_count }}</button>{% endif %}
       <a href="/task-columns">Колонки</a>
     </div>
   </div>
@@ -55,11 +54,6 @@
     <button type="submit">Добавить</button>
   </form>
 </section>
-{% if archive_days %}
-<section class="archive" data-url="/tasks/archive{{ board_query }}">
-  <div class="archive-body" hidden></div>
-</section>
-{% endif %}
 <div class="board">
   {% for column in columns %}
   {% set cards = by_column.get(column.id, []) %}
@@ -95,7 +89,7 @@
           </div>
         </div>
         <div class="title">{% if task.critical %}<span class="badge-critical">Критично</span>{% endif %}{{ task.title }}{% if task.points %} <span class="points">{{ task.points }}</span>{% endif %}{% if task.timer_started %} <span class="time on">идёт {{ task.spent_seconds|duration }}</span>{% elif task.spent_seconds %} <span class="time">{{ task.spent_seconds|duration }}</span>{% endif %}</div>
-        {% if task.description %}<div class="note">{{ task.description }}</div>{% endif %}
+        {% if task.description %}<div class="note">{{ task.description|linkify }}</div>{% endif %}
         <div class="meta">
           {% if task.due_at %}до {{ task.due_at|dmy }}{% else %}без срока{% endif %}
           {% if task.assignee_name %} · {{ task.assignee_name }}{% endif %}
@@ -107,6 +101,16 @@
     </div>
   </section>
   {% endfor %}
+  <section class="column archive collapsed" data-archive="1" data-url="/tasks/archive{{ board_query }}">
+    <header>
+      <button type="button" class="archive-toggle">
+        <span class="dot" style="background: #8b97a3"></span>
+        <h2>Архив</h2>
+        <span class="count">{{ archive_count }}</span>
+      </button>
+    </header>
+    <div class="cards"></div>
+  </section>
 </div>
 <datalist id="story-points">
   <option value="1"></option>
